@@ -6,12 +6,26 @@
 \alias{rsacc-package}
 \title{rsacc: the SAcC pitch tracker with MATLAB-equivalent output}
 \description{
-A C++ port of the MATLAB version of SAcC, the subband autocorrelation
-classification pitch tracker \insertCite{Lee2012}{rsacc}, with the trained
-network that Voxit uses. See \code{\link[=sacc]{sacc()}}.
+Tracks the pitch of speech, also in noisy recordings. \code{\link[=sacc]{sacc()}} takes the
+samples of a recording and returns F0 and the probability of voicing every 10
+ms. \code{vignette("rsacc")} shows how to use it.
+}
+\details{
+The package is a C++ port of the MATLAB version of SAcC
+\insertCite{Lee2012}{rsacc} with the trained network that the Voxit toolbox
+uses.
 }
 \references{
 \insertAllCited{}
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://humlab-speech.github.io/rsacc/}
+  \item \url{https://github.com/humlab-speech/rsacc}
+  \item Report bugs at \url{https://github.com/humlab-speech/rsacc/issues}
+}
+
 }
 \author{
 \strong{Maintainer}: Fredrik Nylén \email{fredrik.nylen@umu.se} (\href{https://orcid.org/0000-0003-3373-0934}{ORCID})

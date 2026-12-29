@@ -1,0 +1,31 @@
+url: https://humlab-speech.github.io/rsacc/
+template:
+  bootstrap: 5
+
+reference:
+  - title: Pitch tracking
+    desc: F0 and voicing every 10 ms.
+    contents:
+      - sacc
+
+articles:
+  - title: Guides
+    navbar: ~
+    contents:
+      - rsacc
+  - title: Background
+    navbar: Background
+    contents:
+      - articles/matlab-differences
+
+navbar:
+  structure:
+    left: [intro, reference, articles, related, news]
+  components:
+    related:
+      text: Related packages
+      menu:
+        - text: "voxitr: prosodic measures"
+          href: https://humlab-speech.github.io/voxitr/
+        - text: "worldr: the WORLD vocoder"
+          href: https://humlab-speech.github.io/worldr/

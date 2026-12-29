@@ -11,44 +11,65 @@ sacc(x, fs, hmm_vp = 0.1)
 
 \item{fs}{Sampling frequency in Hz, a whole number.}
 
-\item{hmm_vp}{Prior weight of the "no pitch" state relative to a pitch
-candidate. Lower values give more voiced frames.}
+\item{hmm_vp}{Prior weight of "no pitch" relative to a pitch value. Lower values
+give more voiced frames.}
 }
 \value{
-A list:
+A list with one element or column per frame:
 \describe{
-\item{\code{temporal_positions}}{Start time of each frame, in seconds.}
+\item{\code{temporal_positions}}{Start time of the frame, in seconds.}
 \item{\code{f0}}{F0 in Hz, 0 in unvoiced frames.}
-\item{\code{p_voiced}}{Probability of voicing according to the network.}
-\item{\code{log_posteriors}}{Matrix of the log probability of each state (rows;
-"no pitch" first, then the candidates in rising order) in each frame
-(columns).}
+\item{\code{p_voiced}}{Probability that the frame is voiced, from 0 to 1, before the search
+for the best contour. It does not depend on \code{hmm_vp}.}
+\item{\code{log_posteriors}}{Matrix with 68 rows: the log probability of "no pitch", then of
+each pitch value from low to high.}
 }
 }
 \description{
-Estimates F0 by subband autocorrelation classification
-\insertCite{Lee2012}{rsacc}. The signal is resampled to 8 kHz and split by a
-bank of 24 gammatone-like filters \insertCite{Slaney1993}{rsacc} with
-bandwidths after \insertCite{Glasberg1990;textual}{rsacc}. The normalised
-autocorrelation of each band is reduced to 10 principal components, a neural
-network turns the components into probabilities of 67 pitch candidates and
-of "no pitch", and a Viterbi search finds the best pitch contour.
+Finds the pitch contour of a speech recording: F0 every 10 ms, and which frames
+are voiced. Use it when recordings are noisy, or when you need the pitch that the
+Voxit toolbox computes.
 }
 \details{
-F0 takes one of 67 values from 60 to about 404 Hz, 24 to the octave. Frames
-are 10 ms apart and cover 25 ms of signal.
+Pass one channel at its original sampling frequency; the signal is resampled to
+8 kHz internally. The level of the recording does not matter.
 
-As in the original, a very weak dither is added to the signal. It comes from
-a generator with a fixed seed, so results are reproducible and R's random
-number state is untouched.
+F0 is one of 67 values from 60 to about 404 Hz, \code{60 * 2^((0:66) / 24)}, that is
+in steps of half a semitone. Voices outside that range are not tracked
+correctly. To plot F0 against the signal, add 0.0125 s to \code{temporal_positions}: they
+are the start of each 25 ms frame.
+
+If voiced speech is missed, as may happen in strong noise, lower \code{hmm_vp}. If noise or
+pauses get an F0, raise it. Steps of a factor of 10 are reasonable to start with.
 }
+\section{Method}{
+
+A neural network classifies the subband autocorrelation of each frame as one of the
+pitch values or "no pitch" \insertCite{Lee2012}{rsacc}, and a Viterbi search finds the
+best contour. The filters are those of
+\insertCite{Slaney1993;textual}{rsacc} and \insertCite{Glasberg1990;textual}{rsacc}. As
+in the original, very weak noise is added to the signal. It is always the same,
+so results are reproducible, and R's random number state is untouched.
+}
+
 \examples{
+# A tone complex at 120 Hz, silent after 0.5 s
 fs <- 16000
-t <- seq(0, 0.5, by = 1 / fs)
-x <- rowSums(sapply(1:10, function(h) sin(2 * pi * 120 * h * t) / h))
+t <- seq(0, 1, by = 1 / fs)
+x <- rowSums(sapply(1:10, function(h) sin(2 * pi * 120 * h * t) / h)) * (t < 0.5)
 p <- sacc(x, fs)
+plot(p$temporal_positions + 0.0125, ifelse(p$f0 > 0, p$f0, NA),
+     xlab = "Time (s)", ylab = "F0 (Hz)")
+
 median(p$f0[p$f0 > 0])
+mean(p$f0 > 0)  # share of voiced frames
 }
 \references{
 \insertAllCited{}
+}
+\seealso{
+\code{vignette("rsacc")}. The packages
+\href{https://humlab-speech.github.io/worldr/}{worldr}, with other pitch trackers and a
+vocoder, and \href{https://humlab-speech.github.io/voxitr/}{voxitr}, which measures pitch,
+pauses and rhythm from this contour.
 }
