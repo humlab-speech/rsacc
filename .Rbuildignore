@@ -1,0 +1,5 @@
+^tools$
+^QUIRKS\.md$
+^\.gitignore$
+^rsacc\.Rcheck$
+^rsacc_.*\.tar\.gz$
