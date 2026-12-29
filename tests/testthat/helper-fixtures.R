@@ -14,11 +14,3 @@ expect_parity <- function(object, expected, rel = 1e-10, abs = 1e-12, label = de
                              label, max(base::abs(o - e)[!special]), rel, abs))
   invisible(object)
 }
-
-# A sample file of superassp
-sample_file <- function(name) {
-  f <- system.file("samples", package = "superassp")
-  f <- list.files(f, paste0("^", name, "$"), recursive = TRUE, full.names = TRUE)
-  if (!length(f)) testthat::skip(paste("superassp sample", name, "not available"))
-  f[1]
-}

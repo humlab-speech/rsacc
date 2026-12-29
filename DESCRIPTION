@@ -14,7 +14,11 @@ Description: A C++ port of the 'MATLAB' version of 'SAcC', a noise-robust pitch
     with the 'MATLAB' code.
 License: GPL (>= 3)
 Copyright: See the file inst/COPYRIGHTS
+URL: https://humlab-speech.github.io/rsacc/,
+    https://github.com/humlab-speech/rsacc
+BugReports: https://github.com/humlab-speech/rsacc/issues
 Encoding: UTF-8
+Language: en-GB
 Depends: R (>= 4.1.0)
 Imports: Rcpp, Rdpack
 LinkingTo: Rcpp

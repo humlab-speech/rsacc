@@ -30,6 +30,17 @@ test_that("short, silent and invalid input is handled", {
   expect_error(sacc(c(1, NA), 8000), "finite")
   expect_error(sacc(matrix(0, 10, 2), 8000), "one channel")
   expect_error(sacc(1:10 / 10, 8000.5), "whole")
+  expect_error(sacc("a", 8000), "numeric vector")
+  expect_error(sacc(numeric(), 8000), "numeric vector")
+  for (fs in list(0, c(8000, 16000), NA_real_, "8000")) expect_error(sacc(1:10 / 10, fs), "`fs`")
+  for (vp in list(0, -1, c(0.1, 0.2), Inf, "0.1")) expect_error(sacc(1:10 / 10, 8000, vp), "`hmm_vp`")
+})
+
+test_that("a lower prior of \"no pitch\" never gives fewer voiced frames in speech", {
+  m <- fixture("arctic_a0007")
+  voiced <- vapply(c(0.001, 0.01, 0.1, 1, 10), function(v) sum(sacc(m$x, m$fs, v)$f0 > 0), 0)
+  expect_false(is.unsorted(rev(voiced)))
+  expect_gt(voiced[1], voiced[5])
 })
 
 test_that("R's random numbers are left alone", {

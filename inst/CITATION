@@ -1,0 +1,17 @@
+bibentry("InProceedings",
+  title = "Noise Robust Pitch Tracking by Subband Autocorrelation Classification",
+  author = c(person("Byung Suk", "Lee"), person("Daniel P. W.", "Ellis")),
+  booktitle = "Interspeech 2012",
+  year = "2012",
+  pages = "707--710",
+  publisher = "ISCA",
+  doi = "10.21437/Interspeech.2012-221",
+  header = "Please cite the method:")
+
+bibentry("Manual",
+  title = "rsacc: The 'SAcC' Pitch Tracker with 'MATLAB'-Equivalent Output",
+  author = person("Fredrik", "Nylén"),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/humlab-speech/rsacc",
+  header = "and this implementation:")

@@ -2,3 +2,5 @@
 *.so
 rsacc.Rcheck/
 rsacc_*.tar.gz
+docs/
+inst/doc/

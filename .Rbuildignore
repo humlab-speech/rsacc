@@ -3,3 +3,7 @@
 ^\.gitignore$
 ^rsacc\.Rcheck$
 ^rsacc_.*\.tar\.gz$
+^\.github$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
