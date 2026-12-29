@@ -7,7 +7,7 @@
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
-#pragma GCC optimize("fp-contract=off")
+#pragma GCC optimize("O3", "fp-contract=off")
 #endif
 #include <Rcpp.h>
 #include <algorithm>
@@ -107,16 +107,43 @@ void dither(Vec& x) {
   for (size_t i = 0; i < n; ++i) x[i] += 1e-6 * sd * d[i];
 }
 
+// y[o] = sum of x[i] * w[i, o] over i. The sums of W outputs advance together, each in the order of i, so the
+// result has the bits of one loop per output, but the loop vectorises.
+template <int W> struct Dense {
+  int in, out;
+  Vec w;   // panels of W outputs, the last one padded with zeros
+  Dense(const double* m, int in_, int out_) : in(in_), out(out_), w(size_t(in_) * ((out_ + W - 1) / W * W), 0.0) {
+    for (int o = 0; o < out; ++o)
+      for (int i = 0; i < in; ++i) w[size_t(o / W) * W * in + size_t(i) * W + o % W] = m[size_t(o) * in + i];
+  }
+  void operator()(const double* x, double* y) const {
+    for (int o = 0; o < out; o += W) {
+      const double* p = &w[size_t(o) * in];
+      double s[W] = {};
+      for (int i = 0; i < in; ++i, p += W)
+        for (int k = 0; k < W; ++k) s[k] += x[i] * p[k];
+      std::copy(s, s + std::min(W, out - o), y + o);
+    }
+  }
+};
+
+const int kLags = 200, kDims = 10;
+
 struct Model {
   Rcpp::NumericMatrix b, a, mapping, ih, ho;
   Rcpp::NumericVector delay, hb, ob, ofs, sca, freqs;
-  int channels, lags, dims, inputs, hidden, states;
+  int channels, inputs, hidden, states;
+  std::vector<Dense<kDims>> pca;   // one for each channel
+  Dense<20> to_hidden, to_states;
   explicit Model(const Rcpp::List& m)
       : b(Rcpp::as<Rcpp::NumericMatrix>(m["b"])), a(Rcpp::as<Rcpp::NumericMatrix>(m["a"])),
         mapping(Rcpp::as<Rcpp::NumericMatrix>(m["mapping"])), ih(Rcpp::as<Rcpp::NumericMatrix>(m["ih"])),
         ho(Rcpp::as<Rcpp::NumericMatrix>(m["ho"])), delay(m["delay"]), hb(m["hb"]), ob(m["ob"]), ofs(m["ofs"]),
-        sca(m["sca"]), freqs(m["freqs"]), channels(b.nrow()), lags(mapping.nrow()), dims(mapping.ncol() / channels),
-        inputs(ih.nrow()), hidden(ih.ncol()), states(ho.ncol()) {}
+        sca(m["sca"]), freqs(m["freqs"]), channels(b.nrow()), inputs(ih.nrow()), hidden(ih.ncol()),
+        states(ho.ncol()), to_hidden(ih.begin(), inputs, hidden), to_states(ho.begin(), hidden, states) {
+    if (mapping.nrow() != kLags || mapping.ncol() != channels * kDims) Rcpp::stop("unexpected model");
+    for (int ch = 0; ch < channels; ++ch) pca.emplace_back(&mapping(0, ch * kDims), kLags, kDims);
+  }
 };
 
 int frame_count(long n) { return 1 + int(std::max(0L, n >= kWin ? (n - kWin) / kHop : 0L)); }
@@ -137,81 +164,115 @@ void filter_channel(const Model& m, int ch, const double* x, long n, Vec& out) {
   }
 }
 
+// s[e] = sum of x[j] * x[j + e] over j < len, for all lags e. x is rectified: the terms of its zeros are 0.
+void lag_products(const double* x, int len, double* s) {
+  const int W = 20;
+  int at[kHop], n = 0;
+  for (int j = 0; j < len; ++j) {
+    at[n] = j;
+    n += x[j] != 0;
+  }
+  for (int e = 0; e < kLags; e += W) {
+    double sum[W] = {};
+    for (int i = 0; i < n; ++i) {
+      const double v = x[at[i]], *q = x + at[i] + e;
+      for (int k = 0; k < W; ++k) sum[k] += q[k] * v;
+    }
+    std::copy(sum, sum + W, s + e);
+  }
+}
+
+// s[e] = sum of sq[j + e] over j < len, for the lags from `from`
+void lag_energies(const double* sq, int len, int from, double* s) {
+  const int W = 20;
+  for (int e = from; e < kLags; e += W) {
+    double sum[W] = {};
+    for (int j = 0; j < len; ++j)
+      for (int k = 0; k < W; ++k) sum[k] += sq[j + e + k];
+    std::copy(sum, sum + W, s + e);
+  }
+}
+
 // Normalised autocorrelation of each frame, projected on the principal components of the channel.
 // Sums run in the order of autocorr.c (blocks of 40 samples, running totals), because the residue that
 // running totals leave behind in quiet frames is part of the output. All lags are advanced together.
-void autocorr_pca(const Model& m, int ch, const Vec& x, int frames, double* features, int stride) {
-  const int lags = m.lags, hist = 3, first = 40, second = 40;   // 200 = 80 + 80 + 40
-  Vec s1(lags), s2(lags), z1(lags, 0.0), z2(lags, 0.0), h1(hist * lags), h2(hist * lags), c(lags);
+void autocorr_pca(const Model& m, int ch, const Vec& x, Vec& sq, int frames, double* features, int stride) {
+  const int hist = 3, half = kHop / 2;   // 200 = 80 + 80 + 40
+  double s1[kLags], s2[kLags], z1[kLags] = {}, z2[kLags] = {}, h1[hist][kLags], h2[hist][kLags], c[kLags];
+  sq.resize(x.size());
+  for (size_t i = 0; i < x.size(); ++i) sq[i] = x[i] * x[i];
   long at = 0;
-  auto sums = [&](int len) {
-    std::fill(s1.begin(), s1.end(), 0.0);
-    std::fill(s2.begin(), s2.end(), 0.0);
-    double *p1 = s1.data(), *p2 = s2.data();
-    for (int j = 0; j < len; ++j, ++at) {
-      const double v = x[at];
-      const double* q = &x[at];
-      for (int e = 0; e < lags; ++e) {
-        p1[e] += q[e] * v;
-        p2[e] += q[e] * q[e];
-      }
-    }
+  auto sums = [&](int len, bool first) {
+    lag_products(&x[at], len, s1);
+    // the energy of a block at lag e is that of the previous block at lag e + 40
+    if (!first) std::copy(s2 + half, s2 + kLags, s2);
+    lag_energies(&sq[at], len, first ? 0 : kLags - half, s2);
+    at += len;
   };
-  int slot = 0;
-  auto store = [&](bool add) {
-    double *a = &h1[slot * lags], *b = &h2[slot * lags];
-    for (int e = 0; e < lags; ++e) {
+  auto store = [&](int slot, bool add) {
+    double *a = h1[slot], *b = h2[slot];
+    for (int e = 0; e < kLags; ++e) {
       a[e] = add ? a[e] + s1[e] : s1[e];
       b[e] = add ? b[e] + s2[e] : s2[e];
       z1[e] += s1[e];
       z2[e] += s2[e];
     }
   };
+  int slot = hist - 1;
   for (int f = 0; f < frames; ++f) {
     if (f == 0) {
       for (int b = 0; b < hist - 1; ++b) {
-        sums(kHop);
-        store(false);
-        slot = (slot + 1) % hist;
+        sums(kHop, true);
+        store(b, false);
       }
-      sums(first);
-      store(false);
+      sums(half, true);
+      store(slot, false);
     } else {
-      sums(second);
-      store(true);
+      sums(half, false);
+      store(slot, true);
       slot = (slot + 1) % hist;
-      sums(first);
-      double *a = &h1[slot * lags], *b = &h2[slot * lags];
-      for (int e = 0; e < lags; ++e) {
+      sums(half, false);
+      double *a = h1[slot], *b = h2[slot];
+      for (int e = 0; e < kLags; ++e) {
         z1[e] += s1[e] - a[e];
         z2[e] += s2[e] - b[e];
         a[e] = s1[e];
         b[e] = s2[e];
       }
     }
-    bool nan = false;
-    for (int e = 0; e < lags; ++e) {
+    for (int e = 0; e < kLags; ++e) {
       const double scale = std::sqrt(z1[0] * z2[e]);
       c[e] = z1[e] / (scale == 0 ? 1.0 : scale);
-      nan = nan || std::isnan(c[e]);
     }
-    if (nan) std::fill(c.begin(), c.end(), 0.0);
-    for (int k = 0; k < m.dims; ++k) {
-      const double* w = &m.mapping(0, ch * m.dims + k);
-      double s = 0;
-      for (int e = 0; e < lags; ++e) s += w[e] * c[e];
-      features[size_t(f) * stride + ch + size_t(k) * m.channels] = s;
-    }
+    if (std::any_of(c, c + kLags, [](double v) { return std::isnan(v); })) std::fill(c, c + kLags, 0.0);
+    double p[kDims];
+    m.pca[ch](c, p);
+    for (int k = 0; k < kDims; ++k) features[size_t(f) * stride + ch + size_t(k) * m.channels] = p[k];
   }
 }
 
-// frames x inputs, row-major
-Vec subband_features(const Model& m, const Vec& x, int frames) {
+// Class probabilities of one frame: one hidden sigmoid layer and a softmax
+void classify(const Model& m, const double* in, Vec& input, Vec& hidden, double* p) {
+  for (int i = 0; i < m.inputs; ++i) input[i] = (in[i] - m.ofs[i]) * m.sca[i];
+  m.to_hidden(input.data(), hidden.data());
+  for (int h = 0; h < m.hidden; ++h) hidden[h] = 1 / (1 + std::exp(-(hidden[h] + m.hb[h])));
+  m.to_states(hidden.data(), p);
+  double total = 0;
+  for (int o = 0; o < m.states; ++o) total += p[o] = std::exp(p[o] + m.ob[o]);
+  for (int o = 0; o < m.states; ++o) p[o] /= total;
+}
+
+// Class probabilities, states x frames
+void probabilities(const Model& m, const Vec& x, Rcpp::NumericMatrix& p) {
   const long n = long(x.size());
-  Vec out(size_t(frames) * m.inputs, 0.0);
-  if (n < kWin) return out;
+  const int frames = p.ncol();
+  Vec input(m.inputs), hidden(m.hidden), part, y, sq;
+  if (n < kWin) {
+    part.assign(m.inputs, 0.0);
+    for (int f = 0; f < frames; ++f) classify(m, part.data(), input, hidden, &p(0, f));
+    return;
+  }
   const int blocks = int(std::max(1L, (n + kBlock - 1) / kBlock - 1));
-  Vec y, part;
   for (int b = 0; b < blocks; ++b) {
     Rcpp::checkUserInterrupt();
     const long from = long(b) * kBlock - (b ? kBuffer : 0);
@@ -220,34 +281,13 @@ Vec subband_features(const Model& m, const Vec& x, int frames) {
     part.resize(size_t(count) * m.inputs);
     for (int ch = 0; ch < m.channels; ++ch) {
       filter_channel(m, ch, &x[from], to - from, y);
-      autocorr_pca(m, ch, y, count, part.data(), m.inputs);
+      autocorr_pca(m, ch, y, sq, count, part.data(), m.inputs);
     }
     const int skip = b ? 10 : 0, keep = b == blocks - 1 ? count - skip : count - skip - 8;
     const long at = long(b) * kBlockFrames;
     const int fit = int(std::min<long>(keep, frames - at));
-    std::copy(part.begin() + size_t(skip) * m.inputs, part.begin() + size_t(skip + fit) * m.inputs,
-              out.begin() + size_t(at) * m.inputs);
+    for (int f = 0; f < fit; ++f) classify(m, &part[size_t(skip + f) * m.inputs], input, hidden, &p(0, at + f));
   }
-  return out;
-}
-
-// Class probabilities of one frame: one hidden sigmoid layer and a softmax
-void classify(const Model& m, const double* in, Vec& input, Vec& hidden, double* p) {
-  for (int i = 0; i < m.inputs; ++i) input[i] = (in[i] - m.ofs[i]) * m.sca[i];
-  for (int h = 0; h < m.hidden; ++h) {
-    const double* w = &m.ih(0, h);
-    double s = 0;
-    for (int i = 0; i < m.inputs; ++i) s += input[i] * w[i];
-    hidden[h] = 1 / (1 + std::exp(-(s + m.hb[h])));
-  }
-  double total = 0;
-  for (int o = 0; o < m.states; ++o) {
-    const double* w = &m.ho(0, o);
-    double s = 0;
-    for (int h = 0; h < m.hidden; ++h) s += hidden[h] * w[h];
-    total += p[o] = std::exp(s + m.ob[o]);
-  }
-  for (int o = 0; o < m.states; ++o) p[o] /= total;
 }
 
 // Best state sequence. State 0 is "no pitch". `lp` holds log probabilities, states x frames.
@@ -307,13 +347,11 @@ Rcpp::List sacc_cpp(const std::vector<double>& signal, int fs, const Rcpp::List&
   Vec x = resample(signal, 8000, fs, model);
   dither(x);
   const int frames = frame_count(long(x.size()));
-  const Vec features = subband_features(m, x, frames);
   Rcpp::NumericMatrix lp(m.states, frames);
+  probabilities(m, x, lp);
   Rcpp::NumericVector t(frames), f0(frames), voiced(frames);
-  Vec input(m.inputs), hidden(m.hidden);
   for (int f = 0; f < frames; ++f) {
     double* p = &lp(0, f);
-    classify(m, &features[size_t(f) * m.inputs], input, hidden, p);
     voiced[f] = 1 - p[0];
     for (int o = 0; o < m.states; ++o) p[o] = std::log(p[o]);
     t[f] = f * 0.01;

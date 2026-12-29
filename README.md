@@ -8,7 +8,7 @@ p <- sacc(x, fs)
 plot(p$temporal_positions, p$f0)
 ```
 
-60 s of speech at 8 kHz takes 1.0 s, against 2.0 s in MATLAB (Apple silicon Mac).
+60 s of speech at 8 kHz takes 0.33 s, against 2.0 s in MATLAB (Apple M1 Pro).
 
 `QUIRKS.md` lists what differs from the MATLAB code and which oddities are kept.
 
