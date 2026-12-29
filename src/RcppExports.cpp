@@ -11,12 +11,12 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // resample_cpp
-std::vector<double> resample_cpp(const std::vector<double>& x, int p, int q, const Rcpp::List& model);
+std::vector<double> resample_cpp(const Rcpp::NumericVector& x, int p, int q, const Rcpp::List& model);
 RcppExport SEXP _rsacc_resample_cpp(SEXP xSEXP, SEXP pSEXP, SEXP qSEXP, SEXP modelSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const std::vector<double>& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type x(xSEXP);
     Rcpp::traits::input_parameter< int >::type p(pSEXP);
     Rcpp::traits::input_parameter< int >::type q(qSEXP);
     Rcpp::traits::input_parameter< const Rcpp::List& >::type model(modelSEXP);
@@ -25,12 +25,12 @@ BEGIN_RCPP
 END_RCPP
 }
 // sacc_cpp
-Rcpp::List sacc_cpp(const std::vector<double>& signal, int fs, const Rcpp::List& model, double hmm_vp);
+Rcpp::List sacc_cpp(const Rcpp::NumericVector& signal, int fs, const Rcpp::List& model, double hmm_vp);
 RcppExport SEXP _rsacc_sacc_cpp(SEXP signalSEXP, SEXP fsSEXP, SEXP modelSEXP, SEXP hmm_vpSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const std::vector<double>& >::type signal(signalSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type signal(signalSEXP);
     Rcpp::traits::input_parameter< int >::type fs(fsSEXP);
     Rcpp::traits::input_parameter< const Rcpp::List& >::type model(modelSEXP);
     Rcpp::traits::input_parameter< double >::type hmm_vp(hmm_vpSEXP);

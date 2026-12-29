@@ -50,11 +50,13 @@ template <class F> double sum4(size_t n, F value) {
 // MATLAB's resample(x, p, q): Kaiser-windowed ideal low-pass filter, n = 10, beta = 5. The filter depends on
 // m = max(p, q). `stored` holds MATLAB's own for common m, the sum and then from the centre outwards, because the last bits of
 // sin() and besseli() differ between libraries and SAcC amplifies them. Others are computed here.
-Vec resample(const Vec& x, long p, long q, const Rcpp::List& stored) {
+Vec resample(const Rcpp::NumericVector& signal, long p, long q, const Rcpp::List& stored) {
   const long g = std::gcd(p, q);
   p /= g;
   q /= g;
-  if (p == 1 && q == 1) return x;
+  const double* x = signal.begin();   // recordings are long, so they are not copied
+  const long n = long(signal.size());
+  if (p == 1 && q == 1) return Vec(x, x + n);
   const long m = std::max(p, q), half = 10 * m, len = 2 * half + 1;
   const double cut = 0.5 / m;
   Vec h(len);
@@ -73,7 +75,7 @@ Vec resample(const Vec& x, long p, long q, const Rcpp::List& stored) {
   const double sum = found ? f[0] : sum4(h.size(), [&](size_t i) { return h[i]; });
   for (double& v : h) v = double(p) * v / sum;
 
-  const long n = long(x.size()), lead = q - half % q, delay = (half + lead) / q, taps = lead + len;
+  const long lead = q - half % q, delay = (half + lead) / q, taps = lead + len;
   Vec y((n * p + q - 1) / q);
   for (long i = 0; i < long(y.size()); ++i) {
     const long t = (i + delay) * q;   // position in the upsampled signal
@@ -337,12 +339,12 @@ std::vector<int> viterbi(const Rcpp::NumericMatrix& lp, double vp) {
 }  // namespace
 
 // [[Rcpp::export]]
-std::vector<double> resample_cpp(const std::vector<double>& x, int p, int q, const Rcpp::List& model) {
+std::vector<double> resample_cpp(const Rcpp::NumericVector& x, int p, int q, const Rcpp::List& model) {
   return resample(x, p, q, model);
 }
 
 // [[Rcpp::export]]
-Rcpp::List sacc_cpp(const std::vector<double>& signal, int fs, const Rcpp::List& model, double hmm_vp) {
+Rcpp::List sacc_cpp(const Rcpp::NumericVector& signal, int fs, const Rcpp::List& model, double hmm_vp) {
   const Model m(model);
   Vec x = resample(signal, 8000, fs, model);
   dither(x);

@@ -72,7 +72,7 @@
 #' mean(p$f0 > 0)  # share of voiced frames
 #' @export
 sacc <- function(x, fs, hmm_vp = 0.1) {
-  if (!is.numeric(x) || !is.null(dim(x)) || length(x) < 1L || !all(is.finite(x)))
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) < 1L || !is.finite(min(x)) || !is.finite(max(x)))
     stop("`x` must be a numeric vector of finite samples (one channel).", call. = FALSE)
   if (!is.numeric(fs) || length(fs) != 1L || !is.finite(fs) || fs < 1 || fs != round(fs))
     stop("`fs` must be a single whole number above 0.", call. = FALSE)
